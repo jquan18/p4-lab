@@ -1,0 +1,132 @@
+$ python3 topo.py --id 3308 --s2-program tunnel_v1.p4
+*** Compiling tunnel.p4
+*** Compiling tunnel_v1.p4
+*** Error setting resource limits. Mininet's performance may be affected.
+*** Configuring hosts
+h1 h2 h3 
+*** Starting controller
+
+*** Starting 2 switches
+s1 s2 
+*** s1: 6 table entries added
+*** s2: 6 table entries added
+*** Your hosts: h1 10.8.0.1, h2 10.8.0.2, h3 10.8.0.3
+*** Mixed rollout: s1 runs tunnel.p4, s2 runs tunnel_v1.p4
+*** Ready. Switch logs: logs/s1.txt, logs/s2.txt. What h2 and h3 receive: logs/h2.txt, logs/h3.txt
+*** Starting CLI:
+mininet> sh sleep 2
+mininet> h2 timeout 8 tcpdump -c 1 -XX -ni h2-eth0 ether proto 0x1212 > logs/h2cap.txt 2>&1 &
+mininet> sh sleep 1
+mininet> h1 python3 send.py 10.8.0.3 "mixed" --tunnel 2
+###[ Ethernet ]### 
+  dst       = ff:ff:ff:ff:ff:ff
+  src       = 00:00:00:00:00:01
+  type      = 0x1212
+###[ MyTunnel ]### 
+     proto_id  = 2048
+     dst_id    = 2
+     hop_limit = 8
+###[ IP ]### 
+        version   = 4
+        ihl       = 5
+        tos       = 0x0
+        len       = 33
+        id        = 1
+        flags     = 
+        frag      = 0
+        ttl       = 64
+        proto     = udp
+        chksum    = 0x66b8
+        src       = 10.8.0.1
+        dst       = 10.8.0.3
+        \options   \
+###[ UDP ]### 
+           sport     = 4321
+           dport     = 4321
+           len       = 13
+           chksum    = 0x802f
+###[ Raw ]### 
+              load      = 'mixed'
+
+Sent from h1-eth0.
+mininet> sh sleep 8; cat logs/h2cap.txt
+tcpdump: verbose output suppressed, use -v[v]... for full protocol decode
+listening on h2-eth0, link-type EN10MB (Ethernet), snapshot length 262144 bytes
+10:28:10.476427 00:00:00:00:00:01 > ff:ff:ff:ff:ff:ff, ethertype Unknown (0x1212), length 52: 
+	0x0000:  ffff ffff ffff 0000 0000 0001 1212 0800  ................
+	0x0010:  0002 0745 0000 2100 0100 0040 0d66 b80a  ...E..!....@.f..
+	0x0020:  0800 010a 0800 0310 e110 e100 0d80 2f6d  ............../m
+	0x0030:  6978 6564                                ixed
+1 packet captured
+1 packet received by filter
+0 packets dropped by kernel
+mininet> sh cat logs/h2.txt
+Listening on h2-eth0...
+mininet> sh grep -E "Parser state .parse_myTunnel.|Parser state .parse_ipv4.|Extracting header .myTunnel.|Extracting header .ipv4.|Applying table|Action entry" logs/s2.txt
+Action entry: MyIngress.ipv4_forward - 1,
+Action entry: MyIngress.ipv4_forward - 2,
+Action entry: MyIngress.ipv4_forward - 3,
+Action entry: MyIngress.myTunnel_forward - 1,
+Action entry: MyIngress.myTunnel_forward - 2,
+Action entry: MyIngress.myTunnel_forward - 3,
+[10:28:10.475] [bmv2] [D] [thread 215] [0.0] [cxt 0] Extracting header 'myTunnel'
+[10:28:10.475] [bmv2] [D] [thread 215] [0.0] [cxt 0] Parser state 'parse_myTunnel': key is 0800
+[10:28:10.475] [bmv2] [D] [thread 215] [0.0] [cxt 0] Extracting header 'ipv4'
+[10:28:10.475] [bmv2] [D] [thread 215] [0.0] [cxt 0] Parser state 'parse_ipv4' has no switch, going to default next state
+[10:28:10.475] [bmv2] [T] [thread 215] [0.0] [cxt 0] Applying table 'MyIngress.myTunnel_exact'
+Action entry: MyIngress.myTunnel_forward - 2,
+[10:28:10.475] [bmv2] [D] [thread 215] [0.0] [cxt 0] Action entry is MyIngress.myTunnel_forward - 2,
+mininet> sh ./p4cli s2 "table_modify MyIngress.myTunnel_exact MyIngress.myTunnel_forward 2 1"
+Done
+Modifying entry 2 for exact match table MyIngress.myTunnel_exact
+mininet> sh grep -c "Processing packet received" logs/s1.txt logs/s2.txt
+logs/s1.txt:2
+logs/s2.txt:1
+mininet> h1 python3 send.py 10.8.0.3 "mixed-loop" --tunnel 3
+###[ Ethernet ]### 
+  dst       = ff:ff:ff:ff:ff:ff
+  src       = 00:00:00:00:00:01
+  type      = 0x1212
+###[ MyTunnel ]### 
+     proto_id  = 2048
+     dst_id    = 3
+     hop_limit = 8
+###[ IP ]### 
+        version   = 4
+        ihl       = 5
+        tos       = 0x0
+        len       = 38
+        id        = 1
+        flags     = 
+        frag      = 0
+        ttl       = 64
+        proto     = udp
+        chksum    = 0x66b3
+        src       = 10.8.0.1
+        dst       = 10.8.0.3
+        \options   \
+###[ UDP ]### 
+           sport     = 4321
+           dport     = 4321
+           len       = 18
+           chksum    = 0xa418
+###[ Raw ]### 
+              load      = 'mixed-loop'
+
+Sent from h1-eth0.
+mininet> sh sleep 1; grep -c "Processing packet received" logs/s1.txt logs/s2.txt
+logs/s1.txt:11
+logs/s2.txt:9
+mininet> sh sleep 5; grep -c "Processing packet received" logs/s1.txt logs/s2.txt
+logs/s1.txt:11
+logs/s2.txt:9
+mininet> exit
+*** Stopping 0 controllers
+
+*** Stopping 4 links
+....
+*** Stopping 2 switches
+s1 s2 
+*** Stopping 3 hosts
+h1 h2 h3 
+*** Done
